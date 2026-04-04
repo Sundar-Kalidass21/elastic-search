@@ -1,0 +1,3 @@
+fastapi
+uvicorn
+elasticsearch==8.11.0
