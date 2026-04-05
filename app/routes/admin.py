@@ -2,7 +2,7 @@ import csv
 import os
 from fastapi import APIRouter, HTTPException
 from elasticsearch import helpers, ApiError
-from app.services.es_service import es, INDEX, ANALYTICS_INDEX, bulk_upload_sales, get_index_count
+from app.services.es_service import es, INDEX, ANALYTICS_INDEX, bulk_upload_sales, get_index_count, reindex_data, setup_ingest_pipelines
 
 router = APIRouter()
 
@@ -13,6 +13,25 @@ def get_stats():
         "products_count": get_index_count(INDEX),
         "sales_analytics_count": get_index_count(ANALYTICS_INDEX)
     }
+
+@router.post("/reindex")
+def reindex(source: str, dest: str, use_pipeline: bool = False):
+    """Reindex data from source to destination. Optionally applies the cleanup pipeline."""
+    try:
+        pipeline = "data_cleanup_pipeline" if use_pipeline else None
+        res = reindex_data(source, dest, pipeline)
+        return {"message": "Reindex complete", "details": res}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/setup-pipelines")
+def setup_pipelines():
+    """Manually trigger ingest pipeline setup."""
+    try:
+        setup_ingest_pipelines()
+        return {"message": "Ingest pipelines updated successfully."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/upload")
 def bulk_upload():

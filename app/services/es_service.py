@@ -215,3 +215,38 @@ def get_index_count(index_name: str) -> int:
         return res.get("count", 0)
     except Exception:
         return 0
+
+# ---------- V7: Admin & Pipelines ----------
+def setup_ingest_pipelines():
+    """Create or update ingest pipelines for automated transformations."""
+    pipeline_id = "data_cleanup_pipeline"
+    body = {
+        "description": "Add timestamp and normalize fields",
+        "processors": [
+            {
+                "set": {
+                    "field": "processed_at",
+                    "value": "{{{_ingest.timestamp}}}"
+                }
+            },
+            {
+                "lowercase": {
+                    "field": "category",
+                    "ignore_missing": True
+                }
+            }
+        ]
+    }
+    es.ingest.put_pipeline(id=pipeline_id, body=body)
+    print(f"Ingest pipeline '{pipeline_id}' created/updated.")
+
+def reindex_data(source: str, dest: str, pipeline: str | None = None):
+    """Migrate data from one index to another, optionally applying a pipeline."""
+    body = {
+        "source": {"index": source},
+        "dest": {"index": dest}
+    }
+    if pipeline:
+        body["dest"]["pipeline"] = pipeline
+        
+    return es.reindex(body=body, wait_for_completion=True)
