@@ -1,6 +1,8 @@
-from app.services.es_service import setup_analytics_index
+from app.services.es_service import setup_index, setup_analytics_index
 
 if __name__ == "__main__":
-    print("Recreating analytics index with correct mapping...")
+    print("Recreating all indices with updated mappings and settings (V6)...")
+    setup_index(recreate=True)
     setup_analytics_index(recreate=True)
-    print("Done. Please re-upload your sales data.")
+    print("Done. All indices have been reset.")
+    print("Please re-upload your products and sales data.")

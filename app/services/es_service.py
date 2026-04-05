@@ -69,9 +69,37 @@ def search_products(
     return es.search(index=INDEX, body=body)
 
 # ---------- Mapping generators ----------
+def get_product_settings() -> dict:
+    """Define index settings including custom analyzers and synonyms."""
+    return {
+        "analysis": {
+            "filter": {
+                "synonym_filter": {
+                    "type": "synonym",
+                    "synonyms": [
+                        "phone, smartphone, mobile",
+                        "laptop, notebook, computer",
+                        "tablet, ipad, pad"
+                    ]
+                }
+            },
+            "analyzer": {
+                "product_analyzer": {
+                    "type": "custom",
+                    "tokenizer": "standard",
+                    "filter": [
+                        "lowercase",
+                        "stop",
+                        "synonym_filter"
+                    ]
+                }
+            }
+        }
+    }
+
 def generate_mapping() -> dict:
     """Mapping for product index based on DataModel (excluding `id`).
-    Uses multi-fields for strings: text for search + keyword for aggregations/sorting.
+    Uses 'product_analyzer' for text fields to enable synonyms.
     """
     mapping: dict = {"properties": {}}
     for field_name, field_type in get_type_hints(DataModel).items():
@@ -80,6 +108,7 @@ def generate_mapping() -> dict:
         if field_type is str:
             mapping["properties"][field_name] = {
                 "type": "text",
+                "analyzer": "product_analyzer",
                 "fields": {
                     "keyword": {"type": "keyword", "ignore_above": 256}
                 }
@@ -125,13 +154,22 @@ def generate_sales_mapping() -> dict:
     return mapping
 
 # ---------- Index setup ----------
-def setup_index():
-    """Create product index if missing."""
+def setup_index(recreate: bool = False):
+    """Create product index with settings and mappings. Recreates if True."""
+    if recreate and es.indices.exists(index=INDEX):
+        es.indices.delete(index=INDEX)
+        print(f"Index '{INDEX}' deleted for recreation.")
+
     if not es.indices.exists(index=INDEX):
-        es.indices.create(index=INDEX, body={"mappings": generate_mapping()})
-        print(f"Index '{INDEX}' created with mapping.")
+        es.indices.create(
+            index=INDEX, 
+            body={
+                "settings": get_product_settings(),
+                "mappings": generate_mapping()
+            }
+        )
+        print(f"Index '{INDEX}' created with custom settings and mapping.")
     else:
-        # Note: In a real app we might update mappings here
         print(f"Index '{INDEX}' already exists.")
 
 def setup_analytics_index(recreate: bool = False):
