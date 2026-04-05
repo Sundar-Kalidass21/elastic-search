@@ -1,11 +1,16 @@
-from elasticsearch import Elasticsearch
-from app.core.config import settings
+import csv
+from elasticsearch import Elasticsearch, helpers
 from app.models.data_model import DataModel
+from app.models.sales_data import SalesData
+from app.core.config import settings
 from typing import get_type_hints
+from datetime import datetime
 
 es = Elasticsearch(settings.ES_URL)
 INDEX = settings.ES_INDEX
+ANALYTICS_INDEX = settings.ANALYTICS_INDEX
 
+# ---------- Product CRUD ----------
 def create_product(data):
     return es.index(index=INDEX, document=data)
 
@@ -18,6 +23,11 @@ def delete_product(product_id):
 def update_product(product_id, data):
     return es.update(index=INDEX, id=product_id, body={"doc": data})
 
+def product_exists(product_id: str) -> bool:
+    """Return True if a product with the given ID exists in the index."""
+    return es.exists(index=INDEX, id=product_id)
+
+# ---------- Search ----------
 def search_products(
     query: str | None = None,
     category: str | None = None,
@@ -28,23 +38,15 @@ def search_products(
     size: int = 10,
 ) -> dict:
     """Perform a smart search with optional filters, sorting, and pagination.
-    - `query` uses fuzzy matching on the `name` field.
-    - `category` filters by exact category.
-    - `min_price`/`max_price` filter by price range.
-    - `sort` can be "price_asc" or "price_desc" (defaults to relevance).
-    - `page`/`size` control pagination.
+    - `query` fuzzy matches `name`
+    - `category` exact filter
+    - price range filters
+    - `sort` e.g. "price_asc"
+    - pagination via `page`/`size`
     """
     must_clauses = []
     if query:
-        must_clauses.append({
-            "match": {
-                "name": {
-                    "query": query,
-                    "fuzziness": "AUTO"
-                }
-            }
-        })
-
+        must_clauses.append({"match": {"name": {"query": query, "fuzziness": "AUTO"}}})
     filter_clauses = []
     if category:
         filter_clauses.append({"term": {"category": category}})
@@ -55,57 +57,115 @@ def search_products(
         if max_price is not None:
             price_range["lte"] = max_price
         filter_clauses.append({"range": {"price": price_range}})
-
     body = {
-        "query": {
-            "bool": {
-                "must": must_clauses,
-                "filter": filter_clauses
-            }
-        },
+        "query": {"bool": {"must": must_clauses, "filter": filter_clauses}},
         "from": (page - 1) * size,
-        "size": size
+        "size": size,
     }
-
     if sort:
         direction = "asc" if sort.endswith("_asc") else "desc"
         field = sort.split("_")[0]
         body["sort"] = [{field: {"order": direction}}]
-
     return es.search(index=INDEX, body=body)
 
-
-def product_exists(product_id: str) -> bool:
-    """Return True if a product with the given ID exists in the index."""
-    return es.exists(index=INDEX, id=product_id)
-
+# ---------- Mapping generators ----------
 def generate_mapping() -> dict:
-    """Generate Elasticsearch mapping based on the DataModel fields.
-    The `id` field is excluded because it is used as the document ID.
+    """Mapping for product index based on DataModel (excluding `id`).
+    Uses multi-fields for strings: text for search + keyword for aggregations/sorting.
     """
     mapping: dict = {"properties": {}}
     for field_name, field_type in get_type_hints(DataModel).items():
         if field_name == "id":
             continue
         if field_type is str:
-            es_type = "text"
+            mapping["properties"][field_name] = {
+                "type": "text",
+                "fields": {
+                    "keyword": {"type": "keyword", "ignore_above": 256}
+                }
+            }
+        elif field_type is float:
+            mapping["properties"][field_name] = {"type": "float"}
+        elif field_type is int:
+            mapping["properties"][field_name] = {"type": "integer"}
+        else:
+            mapping["properties"][field_name] = {"type": "keyword"}
+    return mapping
+
+def generate_sales_mapping() -> dict:
+    """Mapping for analytics index based on SalesData.
+    Identifiers and categories are mapped as `keyword` for performance.
+    """
+    mapping: dict = {"properties": {}}
+    # These fields should be keyword for aggregations
+    keyword_fields = {"order_id", "product_id", "category", "customer_id", "country"}
+    
+    for field_name, field_type in get_type_hints(SalesData).items():
+        if field_type is str:
+            if field_name in keyword_fields:
+                es_type = "keyword"
+            else:
+                # product_name etc. - multi-field
+                mapping["properties"][field_name] = {
+                    "type": "text",
+                    "fields": {
+                        "keyword": {"type": "keyword", "ignore_above": 256}
+                    }
+                }
+                continue
         elif field_type is float:
             es_type = "float"
         elif field_type is int:
             es_type = "integer"
+        elif field_type is datetime:
+            es_type = "date"
         else:
             es_type = "keyword"
         mapping["properties"][field_name] = {"type": es_type}
     return mapping
 
-
+# ---------- Index setup ----------
 def setup_index():
-    """Create the index with proper mapping if it doesn't exist."""
+    """Create product index if missing."""
     if not es.indices.exists(index=INDEX):
-        es.indices.create(
-            index=INDEX,
-            body={"mappings": generate_mapping()}
-        )
+        es.indices.create(index=INDEX, body={"mappings": generate_mapping()})
         print(f"Index '{INDEX}' created with mapping.")
     else:
+        # Note: In a real app we might update mappings here
         print(f"Index '{INDEX}' already exists.")
+
+def setup_analytics_index(recreate: bool = False):
+    """Create analytics (sales) index if missing or if recreate is True."""
+    if recreate and es.indices.exists(index=ANALYTICS_INDEX):
+        es.indices.delete(index=ANALYTICS_INDEX)
+        print(f"Index '{ANALYTICS_INDEX}' deleted for recreation.")
+        
+    if not es.indices.exists(index=ANALYTICS_INDEX):
+        es.indices.create(index=ANALYTICS_INDEX, body={"mappings": generate_sales_mapping()})
+        print(f"Analytics index '{ANALYTICS_INDEX}' created with mapping.")
+    else:
+        print(f"Analytics index '{ANALYTICS_INDEX}' already exists.")
+
+# ---------- Bulk upload for sales data ----------
+def bulk_upload_sales(csv_path: str = "data/amazon_sales_dataset.csv"):
+    """Ingest the Amazon sales CSV into the analytics index.
+    Rows are converted to match the SalesData model.
+    """
+    actions = []
+    with open(csv_path, mode="r", encoding="utf-8", errors="replace") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            try:
+                row["price"] = float(row.get("price", 0))
+                row["quantity"] = int(row.get("quantity", 0))
+                row["order_date"] = datetime.fromisoformat(row.get("order_date"))
+                row["revenue"] = row["price"] * row["quantity"]
+                doc_id = row.get("order_id")
+                if not doc_id:
+                    continue
+                actions.append({"_index": ANALYTICS_INDEX, "_id": doc_id, "_source": row})
+            except Exception:
+                continue
+    if actions:
+        helpers.bulk(es, actions)
+        print(f"Ingested {len(actions)} sales records into {ANALYTICS_INDEX}.")

@@ -2,7 +2,7 @@ import csv
 import os
 from fastapi import APIRouter, HTTPException
 from elasticsearch import helpers, ApiError
-from app.services.es_service import es, INDEX
+from app.services.es_service import es, INDEX, bulk_upload_sales
 
 router = APIRouter()
 
@@ -41,3 +41,13 @@ def bulk_upload():
         raise HTTPException(status_code=500, detail=f"Elasticsearch API Error: {str(e)}")
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"An error occurred: {str(e)}")
+
+# New endpoint for uploading sales data into analytics index
+@router.post("/upload-sales")
+def upload_sales():
+    """Upload Amazon sales CSV into the analytics index."""
+    try:
+        bulk_upload_sales()
+        return {"message": "Sales data uploaded successfully."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to upload sales data: {str(e)}")
