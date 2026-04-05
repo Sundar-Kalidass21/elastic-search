@@ -169,3 +169,11 @@ def bulk_upload_sales(csv_path: str = "data/amazon_sales_dataset.csv"):
     if actions:
         helpers.bulk(es, actions)
         print(f"Ingested {len(actions)} sales records into {ANALYTICS_INDEX}.")
+
+def get_index_count(index_name: str) -> int:
+    """Return the total number of documents in the specified index."""
+    try:
+        res = es.count(index=index_name)
+        return res.get("count", 0)
+    except Exception:
+        return 0

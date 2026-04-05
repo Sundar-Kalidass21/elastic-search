@@ -2,9 +2,17 @@ import csv
 import os
 from fastapi import APIRouter, HTTPException
 from elasticsearch import helpers, ApiError
-from app.services.es_service import es, INDEX, bulk_upload_sales
+from app.services.es_service import es, INDEX, ANALYTICS_INDEX, bulk_upload_sales, get_index_count
 
 router = APIRouter()
+
+@router.get("/stats")
+def get_stats():
+    """Get document counts for all indices."""
+    return {
+        "products_count": get_index_count(INDEX),
+        "sales_analytics_count": get_index_count(ANALYTICS_INDEX)
+    }
 
 @router.post("/upload")
 def bulk_upload():

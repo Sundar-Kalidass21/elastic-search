@@ -13,6 +13,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 app.include_router(search_router)
+app.include_router(admin_router, prefix="/admin", tags=["admin"])
 from app.routes.analytics_sales import router as analytics_router
 
 app.include_router(analytics_router, prefix="/analytics", tags=["analytics"])
