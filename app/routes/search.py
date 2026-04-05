@@ -15,36 +15,58 @@ def create(product: Product):
 
 @router.get("/products/{id}")
 def get(id: str):
+    if not product_exists(id):
+        raise HTTPException(status_code=404, detail="Product not found")
     try:
         return get_product(id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="Product not found")
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/products/{id}")
 def delete(id: str):
+    if not product_exists(id):
+        raise HTTPException(status_code=404, detail="Product not found")
     try:
         delete_product(id)
         return {"message": "Product deleted successfully"}
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="Product not found")
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.put("/products/{id}")
 def update(id: str, product: Product):
+    if not product_exists(id):
+        raise HTTPException(status_code=404, detail="Product not found")
     try:
         update_product(id, product.dict())
         return {"message": "Product updated successfully"}
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="Product not found")
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.get("/search")
-def search(q: str):
+def search(
+    q: str | None = None,
+    category: str | None = None,
+    min_price: float | None = None,
+    max_price: float | None = None,
+    sort: str | None = None,
+    page: int = 1,
+    size: int = 10,
+):
+    # Validate sort format – must be "field_asc" or "field_desc"
+    if sort and "_" not in sort:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid sort parameter. Use '<field>_asc' or '<field>_desc', e.g., 'price_asc'.",
+        )
     try:
-        return search_products(q)
+        return search_products(
+            query=q,
+            category=category,
+            min_price=min_price,
+            max_price=max_price,
+            sort=sort,
+            page=page,
+            size=size,
+        )
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
