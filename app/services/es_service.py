@@ -1,5 +1,7 @@
 from elasticsearch import Elasticsearch
 from app.core.config import settings
+from app.models.data_model import DataModel
+from typing import get_type_hints
 
 es = Elasticsearch(settings.ES_URL)
 INDEX = settings.ES_INDEX
@@ -76,3 +78,34 @@ def search_products(
 def product_exists(product_id: str) -> bool:
     """Return True if a product with the given ID exists in the index."""
     return es.exists(index=INDEX, id=product_id)
+
+def generate_mapping() -> dict:
+    """Generate Elasticsearch mapping based on the DataModel fields.
+    The `id` field is excluded because it is used as the document ID.
+    """
+    mapping: dict = {"properties": {}}
+    for field_name, field_type in get_type_hints(DataModel).items():
+        if field_name == "id":
+            continue
+        if field_type is str:
+            es_type = "text"
+        elif field_type is float:
+            es_type = "float"
+        elif field_type is int:
+            es_type = "integer"
+        else:
+            es_type = "keyword"
+        mapping["properties"][field_name] = {"type": es_type}
+    return mapping
+
+
+def setup_index():
+    """Create the index with proper mapping if it doesn't exist."""
+    if not es.indices.exists(index=INDEX):
+        es.indices.create(
+            index=INDEX,
+            body={"mappings": generate_mapping()}
+        )
+        print(f"Index '{INDEX}' created with mapping.")
+    else:
+        print(f"Index '{INDEX}' already exists.")

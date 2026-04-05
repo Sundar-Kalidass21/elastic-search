@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 from elasticsearch import NotFoundError, ApiError
 from app.models.product import Product
+from app.models.search import SearchParams
 from app.services.es_service import *
 
 router = APIRouter()
@@ -42,31 +43,23 @@ def update(id: str, product: Product):
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/search")
-def search(
-    q: str | None = None,
-    category: str | None = None,
-    min_price: float | None = None,
-    max_price: float | None = None,
-    sort: str | None = None,
-    page: int = 1,
-    size: int = 10,
-):
+@router.post("/search")
+def search(params: SearchParams):
     # Validate sort format – must be "field_asc" or "field_desc"
-    if sort and "_" not in sort:
+    if params.sort and "_" not in params.sort:
         raise HTTPException(
             status_code=400,
             detail="Invalid sort parameter. Use '<field>_asc' or '<field>_desc', e.g., 'price_asc'.",
         )
     try:
         return search_products(
-            query=q,
-            category=category,
-            min_price=min_price,
-            max_price=max_price,
-            sort=sort,
-            page=page,
-            size=size,
+            query=params.q,
+            category=params.category,
+            min_price=params.min_price,
+            max_price=params.max_price,
+            sort=params.sort,
+            page=params.page,
+            size=params.size,
         )
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
