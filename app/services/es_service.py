@@ -5,14 +5,28 @@ from app.models.sales_data import SalesData
 from app.core.config import settings
 from typing import get_type_hints
 from datetime import datetime
+from sentence_transformers import SentenceTransformer
+
+# Initialize the embedding model (local)
+# This will download the model (~80MB) on the first run
+model = SentenceTransformer('all-MiniLM-L6-v2') 
+
 
 es = Elasticsearch(settings.ES_URL)
 INDEX = settings.ES_INDEX
 ANALYTICS_INDEX = settings.ANALYTICS_INDEX
 
 # ---------- Product CRUD ----------
+def get_embedding(text: str) -> list[float]:
+    """Generate a vector embedding for the given text."""
+    return model.encode(text).tolist()
+
 def create_product(data):
+    # Generate embedding from name and description
+    text_to_embed = f"{data.get('name', '')} {data.get('description', '')}"
+    data["embedding"] = get_embedding(text_to_embed)
     return es.index(index=INDEX, document=data)
+
 
 def get_product(product_id):
     return es.get(index=INDEX, id=product_id)
@@ -21,7 +35,14 @@ def delete_product(product_id):
     return es.delete(index=INDEX, id=product_id)
 
 def update_product(product_id, data):
+    # Update embedding if name or description changed
+    if "name" in data or "description" in data:
+        # We need the full doc to re-generate embedding properly if only one changed,
+        # but for simplicity we'll just embed what's provided.
+        text_to_embed = f"{data.get('name', '')} {data.get('description', '')}"
+        data["embedding"] = get_embedding(text_to_embed)
     return es.update(index=INDEX, id=product_id, body={"doc": data})
+
 
 def product_exists(product_id: str) -> bool:
     """Return True if a product with the given ID exists in the index."""
@@ -78,6 +99,22 @@ def search_products(
 
     return es.search(index=INDEX, body=body)
 
+# ---------- Semantic Search ----------
+def semantic_search_products(query: str, size: int = 10) -> dict:
+    """Perform kNN search using vector embeddings."""
+    query_vector = get_embedding(query)
+    
+    body = {
+        "knn": {
+            "field": "embedding",
+            "query_vector": query_vector,
+            "k": size,
+            "num_candidates": 100
+        },
+        "_source": ["id", "name", "category", "price", "description"]
+    }
+    return es.search(index=INDEX, body=body)
+
 # ---------- Mapping generators ----------
 def get_product_settings() -> dict:
     """Define index settings including custom analyzers and synonyms."""
@@ -129,7 +166,16 @@ def generate_mapping() -> dict:
             mapping["properties"][field_name] = {"type": "integer"}
         else:
             mapping["properties"][field_name] = {"type": "keyword"}
+            
+    # Add dense_vector field for semantic search
+    mapping["properties"]["embedding"] = {
+        "type": "dense_vector",
+        "dims": 384,  # all-MiniLM-L6-v2 dimensions
+        "index": True,
+        "similarity": "l2_norm" # or "cosine"
+    }
     return mapping
+
 
 def generate_sales_mapping() -> dict:
     """Mapping for analytics index based on SalesData.

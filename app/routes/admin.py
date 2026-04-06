@@ -2,7 +2,7 @@ import csv
 import os
 from fastapi import APIRouter, HTTPException
 from elasticsearch import helpers, ApiError
-from app.services.es_service import es, INDEX, ANALYTICS_INDEX, bulk_upload_sales, get_index_count, reindex_data, setup_ingest_pipelines
+from app.services.es_service import es, INDEX, ANALYTICS_INDEX, bulk_upload_sales, get_index_count, reindex_data, setup_ingest_pipelines, get_embedding, setup_index
 
 router = APIRouter()
 
@@ -55,6 +55,10 @@ def bulk_upload():
                 if not doc_id:
                     continue
                 
+                # Generate embedding from name and description for semantic search
+                text_to_embed = f"{row.get('name', '')} {row.get('description', '')}"
+                row["embedding"] = get_embedding(text_to_embed)
+                
                 action = {
                     "_index": INDEX,
                     "_id": doc_id,
@@ -78,3 +82,13 @@ def upload_sales():
         return {"message": "Sales data uploaded successfully."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to upload sales data: {str(e)}")
+
+@router.post("/recreate-index")
+def recreate_index():
+    """Drop and recreate the product index with new mappings."""
+    try:
+        setup_index(recreate=True)
+        return {"message": "Index recreated with new mappings (including dense_vector)."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+

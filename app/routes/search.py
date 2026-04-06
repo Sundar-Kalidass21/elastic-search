@@ -64,3 +64,10 @@ def search(params: SearchParams):
         )
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/semantic-search")
+def semantic_search(q: str, size: int = 10):
+    try:
+        return semantic_search_products(query=q, size=size)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
