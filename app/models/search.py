@@ -10,3 +10,6 @@ class SearchParams(BaseModel):
     page: int = 1
     size: int = 10
     search_after: Optional[List[Any]] = None
+
+class SQLRequest(BaseModel):
+    query: str

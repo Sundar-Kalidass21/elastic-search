@@ -115,6 +115,29 @@ def semantic_search_products(query: str, size: int = 10) -> dict:
     }
     return es.search(index=INDEX, body=body)
 
+# ---------- V10: SQL & Time-Range ----------
+def run_sql_query(query: str):
+    """Execute search query using Elasticsearch SQL API."""
+    return es.sql.query(body={"query": query})
+
+def get_sales_by_time_range(start: datetime, end: datetime):
+    """Filter analytics by order_date range."""
+    body = {
+        "query": {
+            "range": {
+                "order_date": {
+                    "gte": start.isoformat(),
+                    "lte": end.isoformat()
+                }
+            }
+        },
+        "aggs": {
+            "total_revenue": {"sum": {"field": "revenue"}},
+            "avg_price": {"avg": {"field": "price"}}
+        }
+    }
+    return es.search(index=ANALYTICS_INDEX, body=body)
+
 # ---------- Mapping generators ----------
 def get_product_settings() -> dict:
     """Define index settings including custom analyzers and synonyms."""
