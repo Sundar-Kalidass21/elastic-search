@@ -60,6 +60,7 @@ def search(params: SearchParams):
             sort=params.sort,
             page=params.page,
             size=params.size,
+            search_after=params.search_after,
         )
     except ApiError as e:
         raise HTTPException(status_code=500, detail=str(e))

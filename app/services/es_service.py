@@ -36,6 +36,7 @@ def search_products(
     sort: str | None = None,
     page: int = 1,
     size: int = 10,
+    search_after: list | None = None,
 ) -> dict:
     """Perform a smart search with optional filters, sorting, and pagination.
     - `query` fuzzy matches `name`
@@ -65,7 +66,16 @@ def search_products(
     if sort:
         direction = "asc" if sort.endswith("_asc") else "desc"
         field = sort.split("_")[0]
-        body["sort"] = [{field: {"order": direction}}]
+        # Using name.keyword as tie-breaker since _id fielddata is disabled by default
+        body["sort"] = [{field: {"order": direction}}, {"name.keyword": "asc"}]
+    else:
+        body["sort"] = [{"_score": "desc"}, {"name.keyword": "asc"}]
+
+    if search_after:
+        body["search_after"] = search_after
+        if "from" in body:
+            del body["from"]
+
     return es.search(index=INDEX, body=body)
 
 # ---------- Mapping generators ----------
